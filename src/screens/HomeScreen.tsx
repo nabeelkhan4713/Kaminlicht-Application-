@@ -35,6 +35,8 @@ import {
   useAudioVolume,
   useAudioTrackIndex,
   useSleepRemaining,
+  useTargetTemp,
+  useCurrentTemp,
   useBlower1On,
   useBlower1Speed,
   useBlower2On,
@@ -46,6 +48,7 @@ import {
   buildVaporIntensityCmd,
   buildHeaterPowerCmd,
   buildHeaterStageCmd,
+  buildThermostatCmd,
   buildColorCmd,
   buildBrightnessCmd,
   buildAudioPowerCmd,
@@ -79,13 +82,18 @@ const FACTORY: { name: string; hex: string }[] = [
 const audioName = (index: number) => `Kamin Fire Audio ${index + 1}`;
 const MAX_TIMER_MIN = 8 * 60;
 
-type Panel = 'color' | 'intensity' | 'brightness' | 'music' | 'presets' | 'timer';
-const DOCK: { key: Panel; icon: string }[] = [
+type Panel = 'color' | 'intensity' | 'music' | 'presets' | 'blowers' | 'timer' | 'heatmode' | 'thermo';
+const FLAME_DOCK: { key: Panel; icon: string }[] = [
   { key: 'color', icon: '🎨' },
   { key: 'intensity', icon: '🔥' },
-  { key: 'brightness', icon: '☀️' },
   { key: 'music', icon: '🎵' },
   { key: 'presets', icon: '✨' },
+  { key: 'blowers', icon: '💨' },
+  { key: 'timer', icon: '⏱️' },
+];
+const HEAT_DOCK: { key: Panel; icon: string }[] = [
+  { key: 'heatmode', icon: '🌡️' },
+  { key: 'thermo', icon: '🔆' },
   { key: 'timer', icon: '⏱️' },
 ];
 
@@ -101,6 +109,8 @@ export default function HomeScreen() {
   const audioVolume = useAudioVolume();
   const audioTrackIndex = useAudioTrackIndex();
   const sleepRemaining = useSleepRemaining();
+  const targetTemp = useTargetTemp();
+  const currentTemp = useCurrentTemp();
   const blower1On = useBlower1On();
   const blower1Speed = useBlower1Speed();
   const blower2On = useBlower2On();
@@ -116,6 +126,7 @@ export default function HomeScreen() {
   const [colorOverride, setColorOverride] = useState<string | null>(null);
   const [intensityOverride, setIntensityOverride] = useState<number | null>(null);
   const [brightnessOverride, setBrightnessOverride] = useState<number | null>(null);
+  const [tempOverride, setTempOverride] = useState<number | null>(null);
   const [custom, setCustom] = useState<ColorPreset[]>([]);
   const [timerMin, setTimerMin] = useState(60);
   const [saveOpen, setSaveOpen] = useState(false);
@@ -133,6 +144,8 @@ export default function HomeScreen() {
   const currentHex = colorOverride ?? deviceHex;
   const intensity = intensityOverride ?? (vaporIntensity || 3);
   const brightness = brightnessOverride ?? (flame?.brightness ?? 100);
+  const thermo = tempOverride ?? targetTemp ?? 21;
+  const heatMode: 'off' | 'eco' | 'full' = !heaterOn ? 'off' : heaterStage >= 2 ? 'full' : 'eco';
   const anythingOn = power && (vaporOn || heaterOn);
 
   // Live, throttled sends while a slider is dragged: ~8/sec so the fireplace
@@ -152,6 +165,16 @@ export default function HomeScreen() {
   const toggleFlame = () =>
     vaporOn ? void publishWithAck(buildVaporPowerCmd(false), 6000) : void publishWithAck(buildVaporIntensityCmd(intensity), 6000);
   const toggleHeat = () => void publishWithAck(buildHeaterPowerCmd(!heaterOn), 6000);
+  const switchMode = (m: 'flame' | 'heat') => { setMode(m); setPanel(m === 'flame' ? 'color' : 'heatmode'); };
+  const setHeatMode = (m: 'off' | 'eco' | 'full') => {
+    if (m === 'off') void publishWithAck(buildHeaterPowerCmd(false), 6000);
+    else void publishWithAck(buildHeaterStageCmd(m === 'full' ? 2 : 1), 6000);
+  };
+  const setThermo = (c: number) => {
+    const v = Math.max(16, Math.min(26, Math.round(c)));
+    setTempOverride(v);
+    void publishWithAck(buildThermostatCmd(v), 6000);
+  };
 
   // Save the whole current mood: colour + brightness + flame intensity + the playing sound.
   const saveCurrent = async (name: string) => {
@@ -197,60 +220,64 @@ export default function HomeScreen() {
         </View>
 
         <View style={styles.segment}>
-          <SegmentTab label="Flame" active={mode === 'flame'} on={vaporOn} onSelect={() => setMode('flame')} onToggle={toggleFlame} disabled={!connected} />
-          <SegmentTab label="Heat" active={mode === 'heat'} on={heaterOn} onSelect={() => setMode('heat')} onToggle={toggleHeat} disabled={!connected} />
+          <SegmentTab label="Flame" active={mode === 'flame'} on={vaporOn} onSelect={() => switchMode('flame')} onToggle={toggleFlame} disabled={!connected} />
+          <SegmentTab label="Heat" active={mode === 'heat'} on={heaterOn} onSelect={() => switchMode('heat')} onToggle={toggleHeat} disabled={!connected} />
         </View>
 
-        {mode === 'heat' ? (
+        {panel === 'heatmode' && (
           <View style={styles.panel}>
-            <Text style={styles.sectionLabel}>HEAT</Text>
-            {/* Clear heater on/off (same as the Heat toggle up top, but obvious here) */}
-            <View style={styles.rowBetween}>
-              <Text style={styles.rowLabel}>Heater</Text>
-              <TogglePill on={heaterOn} disabled={!connected} onPress={toggleHeat} />
+            <Text style={styles.sectionLabel}>HEAT MODE</Text>
+            <View style={styles.hmBtns}>
+              {([['off', '⭘', 'Off', '0 W'], ['eco', '🌿', 'Eco', '1000 W'], ['full', '🔥', 'Full', '2000 W']] as const).map(([m, ico, lbl, w]) => (
+                <Pressable key={m} disabled={!connected} style={[styles.hmBtn, heatMode === m && styles.hmBtnSel]} onPress={() => setHeatMode(m)}>
+                  <Text style={styles.hmIco}>{ico}</Text>
+                  <Text style={styles.hmW}>{lbl}</Text>
+                  <Text style={styles.hmLbl}>{w}</Text>
+                </Pressable>
+              ))}
             </View>
-            <Text style={styles.hint}>{heaterOn ? 'Heater is running.' : 'Turn the heater on to warm the room.'}</Text>
-            {heaterOn && (manifest?.capabilities.climate.stages ?? 0) >= 2 && (
-              <>
-                <Text style={styles.subLabel}>Power level</Text>
-                <View style={styles.presetRow}>
-                  {[1, 2].map((s) => (
-                    <Pressable key={s} style={[styles.chip, heaterStage === s && styles.chipActive]} disabled={!connected} onPress={() => void publishWithAck(buildHeaterStageCmd(s as 1 | 2), 6000)}>
-                      <Text style={[styles.chipText, heaterStage === s && styles.chipTextActive]}>{s === 1 ? '1000 W' : '2000 W'}</Text>
-                    </Pressable>
-                  ))}
-                </View>
-              </>
-            )}
-
-            {/* Vapour (mist maker): ON = full, OFF = off */}
-            <View style={styles.divider} />
-            <View style={styles.rowBetween}>
-              <Text style={styles.rowLabel}>Vapour</Text>
-              <TogglePill on={vaporOn} disabled={!connected} onPress={toggleFlame} />
-            </View>
-            <Text style={styles.hint}>On runs the mist at full; off stops it.</Text>
-
-            {/* Blowers: on/off + speed slider */}
-            {blowerCount > 0 && (
-              <>
-                <View style={styles.divider} />
-                <BlowerControl id={1} on={blower1On} speed={blower1Speed} disabled={!connected}
-                  onToggle={(v) => void publishWithAck(buildBlowerPowerCmd(1, v), 6000)}
-                  onLiveSpeed={(p) => livePublish(buildBlowerSpeedCmd(1, p))}
-                  onSpeed={(p) => publish(buildBlowerSpeedCmd(1, p))} />
-                {blowerCount > 1 && (
-                  <BlowerControl id={2} on={blower2On} speed={blower2Speed} disabled={!connected}
-                    onToggle={(v) => void publishWithAck(buildBlowerPowerCmd(2, v), 6000)}
-                    onLiveSpeed={(p) => livePublish(buildBlowerSpeedCmd(2, p))}
-                    onSpeed={(p) => publish(buildBlowerSpeedCmd(2, p))} />
-                )}
-              </>
-            )}
+            <Text style={styles.hint}>Eco = 1000 W · Full = 2000 W. The safety fan runs with the heater.</Text>
           </View>
-        ) : (
-          <>
-            {panel === 'color' && (
+        )}
+
+        {panel === 'thermo' && (
+          <View style={styles.panel}>
+            <Text style={styles.sectionLabel}>THERMOSTAT</Text>
+            <View style={styles.centerRow}>
+              <RotaryDial value={thermo} min={16} max={26} step={1} disabled={!connected} onChange={setTempOverride} onCommit={setThermo}>
+                <Text style={styles.dialValue}>{Math.round(thermo)}°</Text>
+                <Text style={styles.dialLabel}>{currentTemp != null ? `ROOM ${currentTemp}°` : 'TARGET °C'}</Text>
+              </RotaryDial>
+            </View>
+            <View style={styles.timerCtrls}>
+              <Pressable style={styles.stepBtn} disabled={!connected} onPress={() => setThermo(thermo - 1)}><Text style={styles.stepText}>−</Text></Pressable>
+              <Pressable style={styles.stepBtn} disabled={!connected} onPress={() => setThermo(thermo + 1)}><Text style={styles.stepText}>＋</Text></Pressable>
+            </View>
+            <Text style={styles.hint}>{currentTemp != null ? 'Heating stops when the room reaches the target.' : 'Needs a temperature sensor fitted to read the room.'}</Text>
+          </View>
+        )}
+
+        {panel === 'blowers' && (
+          <View style={styles.panel}>
+            <Text style={styles.sectionLabel}>BLOWERS</Text>
+            {blowerCount === 0 && <Text style={styles.hint}>No blowers reported by this fireplace.</Text>}
+            {blowerCount > 0 && (
+              <BlowerControl id={1} on={blower1On} speed={blower1Speed} disabled={!connected}
+                onToggle={(v) => void publishWithAck(buildBlowerPowerCmd(1, v), 6000)}
+                onLiveSpeed={(p) => livePublish(buildBlowerSpeedCmd(1, p))}
+                onSpeed={(p) => publish(buildBlowerSpeedCmd(1, p))} />
+            )}
+            {blowerCount > 1 && (
+              <BlowerControl id={2} on={blower2On} speed={blower2Speed} disabled={!connected}
+                onToggle={(v) => void publishWithAck(buildBlowerPowerCmd(2, v), 6000)}
+                onLiveSpeed={(p) => livePublish(buildBlowerSpeedCmd(2, p))}
+                onSpeed={(p) => publish(buildBlowerSpeedCmd(2, p))} />
+            )}
+            <Text style={styles.hint}>Blowers push the vapour up through the flame.</Text>
+          </View>
+        )}
+
+        {panel === 'color' && (
               <View style={styles.panel}>
                 <Text style={styles.sectionLabel}>FLAME COLOUR</Text>
                 <View style={styles.wheelRow}>
@@ -277,19 +304,6 @@ export default function HomeScreen() {
                     onCommit={(v) => { setIntensityOverride(v); publish(buildVaporIntensityCmd(v)); }} />
                 </View>
                 <Text style={styles.hint}>Slide to set how strong the flame runs (1–6).</Text>
-              </View>
-            )}
-
-            {panel === 'brightness' && (
-              <View style={styles.panel}>
-                <Text style={styles.sectionLabel}>BRIGHTNESS</Text>
-                <Text style={styles.bigValue}>{Math.round(brightness)}%</Text>
-                <View style={styles.centerRow}>
-                  <VerticalSlider value={brightness} min={0} max={100} step={1} height={200} disabled={!connected}
-                    onChange={(v) => livePublish(buildBrightnessCmd('flame', Math.round(v)), () => setBrightnessOverride(Math.round(v)))}
-                    onCommit={(v) => { setBrightnessOverride(Math.round(v)); publish(buildBrightnessCmd('flame', Math.round(v))); }} />
-                </View>
-                <Text style={styles.hint}>How bright the flame lights glow.</Text>
               </View>
             )}
 
@@ -347,7 +361,7 @@ export default function HomeScreen() {
 
             {panel === 'timer' && (
               <View style={styles.panel}>
-                <Text style={styles.sectionLabel}>TIMER · FLAME</Text>
+                <Text style={styles.sectionLabel}>TIMER · {mode === 'heat' ? 'HEAT' : 'FLAME'}</Text>
                 {sleepRemaining && sleepRemaining > 0 ? (
                   <>
                     <CircularDial progress={sleepRemaining / (MAX_TIMER_MIN * 60)}>
@@ -384,22 +398,18 @@ export default function HomeScreen() {
               </View>
             )}
 
-          </>
-        )}
-
         {!anythingOn && <Text style={styles.emptyHint}>Enable flame or heat to begin</Text>}
       </ScrollView>
 
-      {/* Fixed control dock — outside the ScrollView so a single tap always registers. */}
-      {mode === 'flame' && (
-        <View style={styles.dock}>
-          {DOCK.map((d) => (
-            <Pressable key={d.key} style={[styles.dockBtn, panel === d.key && styles.dockBtnActive]} onPress={() => setPanel(d.key)}>
-              <Text style={styles.dockIcon}>{d.icon}</Text>
-            </Pressable>
-          ))}
-        </View>
-      )}
+      {/* Fixed control dock — outside the ScrollView so a single tap always registers.
+          Flame mode and Heat mode each show their own set of controls. */}
+      <View style={styles.dock}>
+        {(mode === 'flame' ? FLAME_DOCK : HEAT_DOCK).map((d) => (
+          <Pressable key={d.key} style={[styles.dockBtn, panel === d.key && styles.dockBtnActive]} onPress={() => setPanel(d.key)}>
+            <Text style={styles.dockIcon}>{d.icon}</Text>
+          </Pressable>
+        ))}
+      </View>
 
       <Modal visible={saveOpen} transparent animationType="fade" onRequestClose={() => setSaveOpen(false)}>
         <View style={styles.modalBackdrop}>
@@ -605,6 +615,13 @@ const styles = StyleSheet.create({
   pill: { paddingVertical: 7, paddingHorizontal: 20, borderRadius: 999, backgroundColor: '#3a322d' },
   pillOn: { backgroundColor: ACCENT },
   pillText: { color: '#fff', fontWeight: '800' },
+
+  hmBtns: { flexDirection: 'row', gap: 12, justifyContent: 'center', paddingVertical: 6 },
+  hmBtn: { width: 92, height: 92, borderRadius: 46, alignItems: 'center', justifyContent: 'center', gap: 2, backgroundColor: '#1c1512', borderWidth: 1.5, borderColor: '#2a2320' },
+  hmBtnSel: { borderColor: ACCENT, backgroundColor: '#3a2213', shadowColor: ACCENT, shadowOpacity: 0.5, shadowRadius: 14, shadowOffset: { width: 0, height: 0 }, elevation: 8 },
+  hmIco: { fontSize: 24 },
+  hmW: { color: '#fff', fontSize: 12, fontWeight: '800' },
+  hmLbl: { color: '#8a7f78', fontSize: 10 },
 
   presetRow: { flexDirection: 'row', gap: 10 },
   chip: { flex: 1, backgroundColor: '#241d19', borderRadius: 12, paddingVertical: 14, alignItems: 'center' },

@@ -83,6 +83,7 @@ export const buildThermostatCmd = (celsius: number) => {
 };
 export const buildHeaterStageCmd = (stage: 1 | 2) =>
   cmd({ module: 'climate', action: 'set_stage', value: stage });
+// re-export convenience: thermostat builder already defined above (buildThermostatCmd)
 
 // ---- Audio (FR-AUD) ----
 export const buildAudioPowerCmd = (on: boolean) => cmd({ module: 'audio', action: 'power', value: on });
