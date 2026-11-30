@@ -16,7 +16,7 @@
  *   Timer            -> buildSleepTimerCmd        (timer/set_sleep)
  */
 import { useEffect, useRef, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Animated, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import ColorPicker from 'react-native-wheel-color-picker';
 import FlameGraphic from '../components/FlameGraphic';
 import VerticalSlider from '../components/VerticalSlider';
@@ -216,7 +216,15 @@ export default function HomeScreen() {
 
         <View style={styles.hero}>
           <PowerButton on={power} disabled={!connected} onPress={() => void publishWithAck(buildPowerCmd(!power), 6000)} />
-          <View style={styles.heroFlame}><FlameGraphic on={vaporOn} tint={currentHex} /></View>
+          <View style={styles.heroFlame}>
+            {heatMode !== 'off' && <HeaterBar mode={heatMode} />}
+            <FlameGraphic on={vaporOn} tint={currentHex} />
+            <View style={styles.logs} pointerEvents="none">
+              <View style={[styles.log, { width: 30 }, vaporOn && styles.logOn]} />
+              <View style={[styles.log, { width: 22 }, vaporOn && styles.logOn]} />
+              <View style={[styles.log, { width: 26 }, vaporOn && styles.logOn]} />
+            </View>
+          </View>
         </View>
 
         <View style={styles.segment}>
@@ -474,6 +482,30 @@ function formatMinLabel(min: number) {
   return h > 0 ? (m > 0 ? `${h}h ${m}m` : `${h}h`) : `${m}m`;
 }
 
+// Glowing heater coil bar shown across the top of the flame when heat is on.
+function HeaterBar({ mode }: { mode: 'eco' | 'full' }) {
+  const glow = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(glow, { toValue: 1, duration: 900, useNativeDriver: true }),
+        Animated.timing(glow, { toValue: 0, duration: 1100, useNativeDriver: true }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [glow]);
+  const color = mode === 'full' ? '#ff5800' : '#c89600';
+  const opacity = glow.interpolate({ inputRange: [0, 1], outputRange: [0.65, 1] });
+  return (
+    <View style={[styles.heaterBar, { backgroundColor: mode === 'full' ? '#2a0800' : '#1a1400' }]} pointerEvents="none">
+      {Array.from({ length: 12 }).map((_, i) => (
+        <Animated.View key={i} style={[styles.coil, { backgroundColor: color, opacity, shadowColor: color }]} />
+      ))}
+    </View>
+  );
+}
+
 function PowerButton({ on, disabled, onPress }: { on: boolean; disabled: boolean; onPress: () => void }) {
   return (
     <Pressable onPress={onPress} disabled={disabled} style={({ pressed }) => [pressed && { opacity: 0.8 }]}>
@@ -542,7 +574,12 @@ const styles = StyleSheet.create({
   offline: { color: '#fca5a5', fontSize: 13, textAlign: 'center' },
 
   hero: { flexDirection: 'row', alignItems: 'center', gap: 16, marginTop: 4 },
-  heroFlame: { flex: 1, height: 96, backgroundColor: '#120d0a', borderRadius: 16, overflow: 'hidden', justifyContent: 'center' },
+  heroFlame: { flex: 1, height: 96, backgroundColor: '#120d0a', borderRadius: 16, overflow: 'hidden', justifyContent: 'center', position: 'relative' },
+  heaterBar: { position: 'absolute', top: 0, left: 0, right: 0, height: 9, flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: 12, zIndex: 3 },
+  coil: { flex: 1, height: 3, borderRadius: 2, shadowOpacity: 0.8, shadowRadius: 4, shadowOffset: { width: 0, height: 0 }, elevation: 3 },
+  logs: { position: 'absolute', bottom: 4, left: 0, right: 0, flexDirection: 'row', justifyContent: 'center', alignItems: 'flex-end', gap: 3, zIndex: 2 },
+  log: { height: 5, borderRadius: 3, backgroundColor: '#160a02' },
+  logOn: { backgroundColor: '#2e1406' },
   powerOuter: { width: 66, height: 66, borderRadius: 33, alignItems: 'center', justifyContent: 'center', backgroundColor: '#1c1714', borderWidth: 1, borderColor: '#2a2320' },
   powerOuterOn: { borderColor: ACCENT, shadowColor: ACCENT, shadowOpacity: 0.9, shadowRadius: 16, shadowOffset: { width: 0, height: 0 }, elevation: 10 },
   powerInner: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: '#241d19' },
