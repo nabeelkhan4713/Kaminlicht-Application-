@@ -9,32 +9,45 @@ import { Text } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import HomeScreen from '../screens/HomeScreen';
 import ProfileScreen from '../screens/ProfileScreen';
+import { useT } from '../i18n';
+import { useTheme } from '../theme';
 
 const Tab = createBottomTabNavigator();
 
-const icon = (emoji: string) => ({ color }: { color: string }) => (
-  <Text style={{ fontSize: 20, opacity: color === '#f97316' ? 1 : 0.5 }}>{emoji}</Text>
+// Text label for the bottom bar. Small, single-line, auto-shrinking so long
+// translations (e.g. German) stay on one line and don't break the layout.
+const label = (text: string) => ({ color }: { color: string }) => (
+  <Text
+    numberOfLines={1}
+    adjustsFontSizeToFit
+    style={{ color, fontSize: 12, fontWeight: '700', letterSpacing: 0.2 }}
+  >
+    {text}
+  </Text>
 );
 
 export default function AppNavigator() {
+  const { t } = useT();
+  const c = useTheme();
   return (
     <Tab.Navigator
       screenOptions={{
         headerShown: false,
         tabBarShowLabel: false,
-        tabBarActiveTintColor: '#f97316',
-        tabBarInactiveTintColor: '#6b6058',
+        tabBarActiveTintColor: c.accent,
+        tabBarInactiveTintColor: c.textFaint,
         tabBarStyle: {
-          backgroundColor: '#161210',
-          borderTopColor: 'rgba(255,255,255,0.06)',
+          backgroundColor: c.card,
+          borderTopColor: c.border,
           borderTopWidth: 1,
-          height: 62,
-          paddingTop: 6,
+          height: 60,
+          paddingTop: 8,
+          paddingBottom: 6,
         },
       }}
     >
-      <Tab.Screen name="Home" component={HomeScreen} options={{ tabBarIcon: icon('🏠') }} />
-      <Tab.Screen name="Profile" component={ProfileScreen} options={{ tabBarIcon: icon('👤') }} />
+      <Tab.Screen name="Home" component={HomeScreen} options={{ tabBarIcon: label(t('nav.home')) }} />
+      <Tab.Screen name="Profile" component={ProfileScreen} options={{ tabBarIcon: label(t('nav.profile')) }} />
     </Tab.Navigator>
   );
 }

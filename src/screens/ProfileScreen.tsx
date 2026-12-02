@@ -1,10 +1,11 @@
 /**
- * ProfileScreen — dark "profile & device" page (design final, phase 2).
+ * ProfileScreen — "profile & device" page. Fully themed (dark / warm-light).
  *
  * Shows the paired fireplace (serial / firmware / connection), the real device
- * actions (Bluetooth setup + factory reset), and app info. No fake account data.
+ * actions (Bluetooth setup + factory reset), and app settings: theme, language,
+ * units. No fake account data.
  */
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -17,22 +18,14 @@ import {
 import { useDeviceSession } from '../contexts/DeviceSessionContext';
 import { buildFactoryResetCmd } from '../types/commands';
 import ProvisioningScreen from './ProvisioningScreen';
-
-const BG = '#0b0806';
-const CARD = '#161210';
-const ACCENT = '#f97316';
-
-function Row({ icon, label, value }: { icon: string; label: string; value?: string }) {
-  return (
-    <View style={styles.row}>
-      <Text style={styles.rowIcon}>{icon}</Text>
-      <Text style={styles.rowLabel}>{label}</Text>
-      {value != null && <Text style={styles.rowValue}>{value}</Text>}
-    </View>
-  );
-}
+import { useT, setLanguage, LANGUAGES } from '../i18n';
+import { useTheme, useThemeMode, setThemeMode, type Palette, type ThemeMode } from '../theme';
 
 export default function ProfileScreen() {
+  const { t, lang } = useT();
+  const c = useTheme();
+  const themeMode = useThemeMode();
+  const styles = useMemo(() => makeStyles(c), [c]);
   const manifest = useManifest();
   const online = useConnection();
   const connectionState = useConnectionState();
@@ -41,6 +34,16 @@ export default function ProfileScreen() {
   const { device } = useDeviceSession();
   const [setupOpen, setSetupOpen] = useState(false);
   const [resetInProgress, setResetInProgress] = useState(false);
+  const [langOpen, setLangOpen] = useState(false);
+  const [themeOpen, setThemeOpen] = useState(false);
+
+  const Row = ({ icon, label, value }: { icon: string; label: string; value?: string }) => (
+    <View style={styles.row}>
+      <Text style={styles.rowIcon}>{icon}</Text>
+      <Text style={styles.rowLabel}>{label}</Text>
+      {value != null && <Text style={styles.rowValue}>{value}</Text>}
+    </View>
+  );
 
   const confirmFactoryReset = () => {
     if (!online) {
@@ -75,36 +78,46 @@ export default function ProfileScreen() {
     );
   };
 
-  const connLabel = connectionState === 'connected' ? 'Connected' : connectionState === 'reconnecting' ? 'Reconnecting…' : 'Offline';
+  const connLabel =
+    connectionState === 'connected' ? t('conn.connected')
+    : connectionState === 'reconnecting' ? t('conn.reconnecting')
+    : t('conn.offline');
+  const langLabel = LANGUAGES.find((l) => l.code === lang)?.label ?? 'English';
+  const THEME_OPTS: { mode: ThemeMode; label: string }[] = [
+    { mode: 'system', label: t('theme.system') },
+    { mode: 'light', label: t('theme.light') },
+    { mode: 'dark', label: t('theme.dark') },
+  ];
+  const themeLabel = THEME_OPTS.find((o) => o.mode === themeMode)?.label ?? t('theme.system');
 
   return (
-    <View style={styles.root}>
+    <SafeAreaView style={styles.root} edges={['top']}>
       <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
-        <Text style={styles.title}>Profile</Text>
+        <Text style={styles.title}>{t('profile.title')}</Text>
 
         <View style={styles.avatarWrap}>
           <View style={styles.avatar}><Text style={{ fontSize: 28 }}>🔥</Text></View>
           <Text style={styles.name}>Glow Fire</Text>
-          <Text style={styles.sub}>{device ? `${connLabel} · ${device.serialNumber}` : 'No fireplace paired'}</Text>
+          <Text style={styles.sub}>{device ? `${connLabel} · ${device.serialNumber}` : t('profile.noPaired')}</Text>
         </View>
 
-        <Text style={styles.secLabel}>Device</Text>
+        <Text style={styles.secLabel}>{t('profile.device')}</Text>
         <View style={styles.card}>
-          <Row icon="🔥" label="Fireplace" value={manifest?.serialNumber ?? device?.serialNumber ?? '—'} />
+          <Row icon="🔥" label={t('profile.fireplace')} value={manifest?.serialNumber ?? device?.serialNumber ?? '—'} />
           <View style={styles.divider} />
-          <Row icon="📶" label="Connection" value={connLabel} />
+          <Row icon="📶" label={t('profile.connection')} value={connLabel} />
           <View style={styles.divider} />
-          <Row icon="🔄" label="Firmware" value={manifest?.firmwareVersion ?? '—'} />
+          <Row icon="🔄" label={t('profile.firmware')} value={manifest?.firmwareVersion ?? '—'} />
           <View style={styles.divider} />
-          <Row icon="🧩" label="Model" value={manifest?.skuHint ?? '—'} />
-          {device?.host != null && (<><View style={styles.divider} /><Row icon="🌐" label="Address" value={device.ip ?? device.host} /></>)}
+          <Row icon="🧩" label={t('profile.model')} value={manifest?.skuHint ?? '—'} />
+          {device?.host != null && (<><View style={styles.divider} /><Row icon="🌐" label={t('profile.address')} value={device.ip ?? device.host} /></>)}
         </View>
 
-        <Text style={styles.secLabel}>Setup</Text>
+        <Text style={styles.secLabel}>{t('profile.setup')}</Text>
         <View style={styles.card}>
           <Pressable style={styles.action} onPress={() => setSetupOpen(true)}>
             <Text style={styles.rowIcon}>➕</Text>
-            <Text style={styles.actionLabel}>Set up a device (Bluetooth)</Text>
+            <Text style={styles.actionLabel}>{t('profile.setupBt')}</Text>
             <Text style={styles.chev}>›</Text>
           </Pressable>
           {resetInProgress && (
@@ -116,57 +129,119 @@ export default function ProfileScreen() {
           <View style={styles.divider} />
           <Pressable style={styles.action} onPress={confirmFactoryReset}>
             <Text style={styles.rowIcon}>♻️</Text>
-            <Text style={[styles.actionLabel, { color: '#f87171' }]}>Factory reset Wi-Fi setup</Text>
+            <Text style={[styles.actionLabel, { color: c.danger }]}>{t('profile.factoryReset')}</Text>
             <Text style={styles.chev}>›</Text>
           </Pressable>
         </View>
-        <Text style={styles.hint}>Bluetooth setup is for a brand-new fireplace or a new Wi-Fi network. Factory reset disconnects it until you re-pair.</Text>
+        <Text style={styles.hint}>{t('profile.setupHint')}</Text>
 
-        <Text style={styles.secLabel}>App</Text>
+        <Text style={styles.secLabel}>{t('profile.app')}</Text>
         <View style={styles.card}>
-          <Row icon="°" label="Temperature unit" value="Celsius" />
+          <Pressable style={styles.action} onPress={() => setThemeOpen(true)}>
+            <Text style={styles.rowIcon}>🎨</Text>
+            <Text style={styles.actionLabel}>{t('profile.theme')}</Text>
+            <Text style={styles.rowValue}>{themeLabel}</Text>
+            <Text style={styles.chev}>›</Text>
+          </Pressable>
           <View style={styles.divider} />
-          <Row icon="📱" label="App version" value="1.0.0" />
+          <Pressable style={styles.action} onPress={() => setLangOpen(true)}>
+            <Text style={styles.rowIcon}>🌐</Text>
+            <Text style={styles.actionLabel}>{t('profile.language')}</Text>
+            <Text style={styles.rowValue}>{langLabel}</Text>
+            <Text style={styles.chev}>›</Text>
+          </Pressable>
+          <View style={styles.divider} />
+          <Row icon="°" label={t('profile.tempUnit')} value={t('profile.celsius')} />
+          <View style={styles.divider} />
+          <Row icon="📱" label={t('profile.appVersion')} value="1.0.0" />
         </View>
       </ScrollView>
 
-      <Modal visible={setupOpen} animationType="slide" onRequestClose={() => { setSetupOpen(false); setResetInProgress(false); }}>
-        <SafeAreaView style={{ flex: 1 }}>
-          <ProvisioningScreen
-            onClose={() => { setSetupOpen(false); setResetInProgress(false); }}
-            initialLog={resetInProgress ? ['Factory reset sent.', 'Waiting for fireplace to reboot into Bluetooth setup.'] : []}
-            autoScanDelayMs={resetInProgress ? 2500 : undefined}
-          />
-        </SafeAreaView>
+      {/* Theme picker */}
+      <Modal visible={themeOpen} animationType="fade" transparent onRequestClose={() => setThemeOpen(false)}>
+        <Pressable style={styles.sheetBackdrop} onPress={() => setThemeOpen(false)}>
+          <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
+            <Text style={styles.sheetTitle}>{t('profile.theme')}</Text>
+            {THEME_OPTS.map((o) => (
+              <Pressable key={o.mode} style={styles.sheetRow} onPress={() => { void setThemeMode(o.mode); setThemeOpen(false); }}>
+                <Text style={[styles.sheetLabel, o.mode === themeMode && styles.sheetLabelActive]}>{o.label}</Text>
+                {o.mode === themeMode && <Text style={styles.check}>✓</Text>}
+              </Pressable>
+            ))}
+          </Pressable>
+        </Pressable>
       </Modal>
-    </View>
+
+      {/* Language picker */}
+      <Modal visible={langOpen} animationType="fade" transparent onRequestClose={() => setLangOpen(false)}>
+        <Pressable style={styles.sheetBackdrop} onPress={() => setLangOpen(false)}>
+          <Pressable style={[styles.sheet, { maxHeight: '75%' }]} onPress={(e) => e.stopPropagation()}>
+            <Text style={styles.sheetTitle}>{t('profile.language')}</Text>
+            <ScrollView style={{ flexGrow: 0 }} showsVerticalScrollIndicator={false}>
+              {LANGUAGES.map((l) => (
+                <Pressable key={l.code} style={styles.sheetRow} onPress={() => {
+                  setLangOpen(false);
+                  void setLanguage(l.code).then((directionChanged) => {
+                    if (directionChanged) {
+                      Alert.alert(
+                        'Restart needed',
+                        'Please fully close and reopen the app to apply the new text direction.',
+                      );
+                    }
+                  });
+                }}>
+                  <Text style={[styles.sheetLabel, l.code === lang && styles.sheetLabelActive]}>{l.label}</Text>
+                  {l.code === lang && <Text style={styles.check}>✓</Text>}
+                </Pressable>
+              ))}
+            </ScrollView>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      <Modal visible={setupOpen} animationType="slide" onRequestClose={() => { setSetupOpen(false); setResetInProgress(false); }}>
+        <ProvisioningScreen
+          onClose={() => { setSetupOpen(false); setResetInProgress(false); }}
+          initialLog={resetInProgress ? ['Factory reset sent.', 'Waiting for fireplace to reboot into Bluetooth setup.'] : []}
+          autoScanDelayMs={resetInProgress ? 2500 : undefined}
+        />
+      </Modal>
+    </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: BG },
+const makeStyles = (c: Palette) => StyleSheet.create({
+  root: { flex: 1, backgroundColor: c.bg },
   container: { padding: 20, paddingBottom: 40, gap: 10 },
-  title: { color: '#fff', fontSize: 22, fontWeight: '800', marginBottom: 4 },
+  title: { color: c.text, fontSize: 22, fontWeight: '800', marginBottom: 4 },
   avatarWrap: { alignItems: 'center', gap: 4, marginBottom: 10 },
-  avatar: { width: 64, height: 64, borderRadius: 32, backgroundColor: '#3a2213', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: ACCENT },
-  name: { color: '#fff', fontSize: 18, fontWeight: '800' },
-  sub: { color: '#8a7f78', fontSize: 13 },
+  avatar: { width: 64, height: 64, borderRadius: 32, backgroundColor: c.accentSoft, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: c.accent },
+  name: { color: c.text, fontSize: 18, fontWeight: '800' },
+  sub: { color: c.textMuted, fontSize: 13 },
 
-  secLabel: { color: '#6b6058', fontSize: 11, fontWeight: '800', letterSpacing: 1, textTransform: 'uppercase', marginTop: 10, marginLeft: 2 },
-  card: { backgroundColor: CARD, borderRadius: 16, overflow: 'hidden' },
+  secLabel: { color: c.textFaint, fontSize: 11, fontWeight: '800', letterSpacing: 1, textTransform: 'uppercase', marginTop: 10, marginLeft: 2 },
+  card: { backgroundColor: c.card, borderRadius: 16, overflow: 'hidden', borderWidth: c.scheme === 'light' ? 1 : 0, borderColor: c.border },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, paddingHorizontal: 14 },
-  rowIcon: { fontSize: 15, width: 20, textAlign: 'center' },
-  rowLabel: { color: '#e7d9cf', fontSize: 15, flex: 1 },
-  rowValue: { color: '#8a7f78', fontSize: 14 },
-  divider: { height: 1, backgroundColor: 'rgba(255,255,255,0.05)', marginLeft: 46 },
+  rowIcon: { fontSize: 15, width: 20, textAlign: 'center', color: c.textSoft },
+  rowLabel: { color: c.textSoft, fontSize: 15, flex: 1 },
+  rowValue: { color: c.textMuted, fontSize: 14 },
+  divider: { height: 1, backgroundColor: c.divider, marginLeft: 46 },
 
   action: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 15, paddingHorizontal: 14 },
-  actionLabel: { color: '#fff', fontSize: 15, flex: 1, fontWeight: '600' },
-  chev: { color: 'rgba(255,255,255,0.25)', fontSize: 18 },
+  actionLabel: { color: c.text, fontSize: 15, flex: 1, fontWeight: '600' },
+  chev: { color: c.chev, fontSize: 18 },
 
-  notice: { backgroundColor: '#2a1c0a', margin: 10, borderRadius: 10, padding: 12, gap: 2 },
-  noticeTitle: { color: ACCENT, fontWeight: '700' },
-  noticeText: { color: '#c9bcb3', fontSize: 13 },
+  notice: { backgroundColor: c.accentSoft, margin: 10, borderRadius: 10, padding: 12, gap: 2 },
+  noticeTitle: { color: c.accent, fontWeight: '700' },
+  noticeText: { color: c.textSoft, fontSize: 13 },
 
-  hint: { color: '#6b6058', fontSize: 12, lineHeight: 17, marginTop: 6, marginHorizontal: 2 },
+  hint: { color: c.textFaint, fontSize: 12, lineHeight: 17, marginTop: 6, marginHorizontal: 2 },
+
+  sheetBackdrop: { flex: 1, backgroundColor: c.backdrop, justifyContent: 'center', padding: 28 },
+  sheet: { backgroundColor: c.card, borderRadius: 18, padding: 8, borderWidth: 1, borderColor: c.border },
+  sheetTitle: { color: c.textMuted, fontSize: 12, fontWeight: '800', letterSpacing: 1, textTransform: 'uppercase', paddingHorizontal: 12, paddingTop: 10, paddingBottom: 6 },
+  sheetRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 14, paddingHorizontal: 12 },
+  sheetLabel: { color: c.textSoft, fontSize: 16 },
+  sheetLabelActive: { color: c.accent, fontWeight: '800' },
+  check: { color: c.accent, fontSize: 16 },
 });

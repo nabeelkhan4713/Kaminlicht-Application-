@@ -9,6 +9,7 @@
     "@react-navigation/native": "^7.3.0",
     "expo": "~56.0.9",
     "expo-build-properties": "~56.0.27",
+    "expo-localization": "~56.0.6",
     "expo-status-bar": "~56.0.4",
     "mqtt": "^5.15.1",
     "react": "19.2.3",

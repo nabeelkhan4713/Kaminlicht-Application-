@@ -45,6 +45,7 @@ it didn't model before.
 | **3 LED strips** (independent) | Extend lighting to 3 zones, or "all strips" + per-strip |
 | **Small heater + two 1000W heaters + fan** | Expand Climate: heater stages map to the 1000W units; fan is automatic (safety interlock in firmware) |
 | **"Fire level" scene 1–3** | A "scene"/preset control that sets LEDs+blowers+mist+audio together |
+| **App flame-intensity slider (1–6)** | The whole "fire level": couples **vapour strength + blower airflow + LED brightness** together so the flame visibly grows/dims. Colour stays independent (colour wheel / presets). The firmware commands stay single-purpose — the app sends `vapor/set_intensity`, `blower/set_speed` and `lighting/set_brightness` together. |
 | **DHT temp/humidity** | Already shown on Home/Climate |
 
 ### LED colour note

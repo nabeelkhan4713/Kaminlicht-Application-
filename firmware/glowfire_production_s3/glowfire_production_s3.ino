@@ -133,6 +133,11 @@ const int mistPwm[6] = {0, 120, 150, 180, 220, 255};
 int  blower1Speed = 150, blower2Speed = 150;     // 0..255
 bool blower1On = false, blower2On = false;
 bool smallHeaterOn = false, heaterFanOn = false, heater1On = false, heater2On = false;
+// Thermostat: targetTempC is the max room temperature. heatGate is the thermostat's
+// verdict — true = allowed to heat, false = target reached so hold. Needs the DHT sensor.
+float targetTempC = 22.0;
+bool thermostatActive = false;
+bool heatGate = true;
 
 // ---------- DFPlayer audio ----------
 HardwareSerial dfSerial(2);
@@ -306,12 +311,28 @@ void applyBlowers() {
 void applyHeating() {
   digitalWrite(SMALL_HEATER_PIN, (systemOn && smallHeaterOn) ? HEAT_ON : HEAT_OFF);
   if (systemOn && (heater1On || heater2On)) heaterFanOn = true;   // safety interlock
-  bool fan = systemOn && heaterFanOn;
+  bool fan = systemOn && heaterFanOn;                             // fan runs whenever heating is intended (clears residual heat)
   digitalWrite(HEATER_FAN_PIN, fan ? HEAT_ON : HEAT_OFF);
-  digitalWrite(HEATER1_SSR_PIN, (fan && heater1On) ? HEAT_ON : HEAT_OFF);
-  digitalWrite(HEATER2_SSR_PIN, (fan && heater2On) ? HEAT_ON : HEAT_OFF);
+  // heatGate lets the thermostat hold the elements off once the room hits the target,
+  // while the fan keeps running. Without a thermostat/sensor heatGate stays true.
+  digitalWrite(HEATER1_SSR_PIN, (fan && heater1On && heatGate) ? HEAT_ON : HEAT_OFF);
+  digitalWrite(HEATER2_SSR_PIN, (fan && heater2On && heatGate) ? HEAT_ON : HEAT_OFF);
 }
 void applyAllOutputs() { applyLedStrips(); applyMist(); applyBlowers(); applyHeating(); }
+
+// Thermostat control: keep the room from exceeding targetTempC. Switches the heater
+// elements off at/above target and back on after it cools ~0.5 °C (hysteresis to avoid
+// rapid clicking). No-op without a thermostat target or a responding DHT sensor.
+void thermostatControl() {
+  if (!thermostatActive || isnan(temperatureC)) {
+    if (!heatGate) { heatGate = true; applyHeating(); }          // no gating -> always allow
+    return;
+  }
+  bool next = heatGate;
+  if (temperatureC >= targetTempC) next = false;                 // reached target -> hold
+  else if (temperatureC <= targetTempC - 0.5) next = true;       // cooled down -> resume
+  if (next != heatGate) { heatGate = next; applyHeating(); }
+}
 
 // ---------- Audio ----------
 void dfSetVolume(int appStep) {
@@ -412,6 +433,9 @@ void publishManifest() {
   JsonObject lg = c["lighting"].to<JsonObject>();
   lg["zones"].to<JsonArray>().add("flame"); lg["relays"] = 0;
   JsonObject cl = c["climate"].to<JsonObject>();
+  // Thermostat logic is implemented (thermostatControl) but kept OFF until a DHT room
+  // sensor is fitted and verified. Flip this to true then — the app shows the dial only
+  // when this capability is true.
   cl["heater"] = true; cl["thermostat"] = false; cl["stages"] = 2;
   JsonObject au = c["audio"].to<JsonObject>();
   au["present"] = true; au["volumeSteps"] = AUDIO_VOLUME_STEPS; au["trackControl"] = true;
@@ -457,7 +481,8 @@ void publishTelemetry() {
   JsonObject clm = doc["climate"].to<JsonObject>();
   clm["heaterOn"] = (heater1On || heater2On || smallHeaterOn);
   clm["stage"] = heater2On ? 2 : 1;
-  // targetTemp is NOT sent: these heaters are on/off + stage, no thermostat.
+  // Thermostat target (room max). Sent once a target has been set from the app.
+  if (thermostatActive) clm["targetTemp"] = targetTempC;
   // currentTemp/humidity are sent ONLY if a real DHT sensor responds — never placeholders.
   if (!isnan(temperatureC)) clm["currentTemp"] = temperatureC;
   if (!isnan(humidityPercent)) clm["humidity"] = humidityPercent;
@@ -539,19 +564,21 @@ void onCommand(const char* topic, const char* payload) {
   } else if (!strcmp(module, "audio")) {
     if (!strcmp(action, "power")) {
       bool on = doc["value"] | false;
-      if (on) { dfPlayer.start(); isPlaying = true; } else { dfPlayer.pause(); isPlaying = false; }
+      // Loop the current track so the fire sound never stops at the end of the file.
+      if (on) { dfPlayer.start(); dfPlayer.enableLoop(); isPlaying = true; } else { dfPlayer.pause(); isPlaying = false; }
     } else if (!strcmp(action, "set_volume")) {
       dfSetVolume(doc["value"] | 0);
     } else if (!strcmp(action, "track")) {
       const char* dir = doc["value"] | "";
       if (!strcmp(dir, "next")) { dfPlayer.next(); audioTrackIndex++; }
       else if (!strcmp(dir, "prev")) { dfPlayer.previous(); if (audioTrackIndex > 0) audioTrackIndex--; }
+      dfPlayer.enableLoop();                      // keep the newly selected track repeating
       isPlaying = true;
     } else if (!strcmp(action, "set_track")) {
       int n = doc["value"] | 0;                 // 0-based index from the app
       if (n < 0) n = 0;
       audioTrackIndex = n;
-      dfPlayer.play(n + 1);                      // DFPlayer files are 1-based
+      dfPlayer.loop(n + 1);                       // play file (1-based) on repeat
       isPlaying = true;
     }
 
@@ -560,11 +587,15 @@ void onCommand(const char* topic, const char* payload) {
       bool on = doc["value"] | false;
       systemOn = true;
       if (on) { heater1On = true; heaterFanOn = true; } else { heater1On = false; heater2On = false; }
-      applyHeating();
+      applyHeating(); thermostatControl();
     } else if (!strcmp(action, "set_stage")) {
       int stage = doc["value"] | 1;
       systemOn = true; heater1On = true; heater2On = (stage >= 2); heaterFanOn = true;
-      applyHeating();
+      applyHeating(); thermostatControl();
+    } else if (!strcmp(action, "set_thermostat")) {
+      targetTempC = constrain((float)(doc["value"] | 22), 16.0, 26.0);
+      thermostatActive = true;
+      thermostatControl();                                       // apply the new target now
     }
 
   } else if (!strcmp(module, "timer") && !strcmp(action, "set_sleep")) {
@@ -707,6 +738,8 @@ void loop() {
     mqtt.loop();
     if (millis() - lastTlm >= 2000) {
       lastTlm = millis();
+      readDHT();              // refresh room temperature
+      thermostatControl();    // hold the heater at the target, independent of Wi-Fi
       if (WiFi.status() == WL_CONNECTED) publishTelemetry();
     }
   }

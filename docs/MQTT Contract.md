@@ -38,6 +38,7 @@ Every command is a small JSON message:
 | system | factory_reset | null | forget Wi-Fi, reboot to setup |
 | vapor | power | true/false | flame/vapour on/off |
 | vapor | set_intensity | 1–6 | vapour strength |
+| blower | set_speed | {id,0–100} | blower airflow (the app's flame-intensity slider raises vapour + blower + LED brightness together; see Production Board Integration) |
 | lighting | set_color | {r,g,b} | flame colour |
 | lighting | set_brightness | 0–100 | flame brightness |
 | lighting | power | true/false | flame light on/off |

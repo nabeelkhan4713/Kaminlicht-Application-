@@ -18,9 +18,15 @@ import { DeviceSessionProvider, useDeviceSession } from './src/contexts/DeviceSe
 import { bleService } from './src/services/BLEService';
 import RootNavigator from './src/navigation/RootNavigator';
 import { DEVICE } from './src/config';
+import { initLanguage } from './src/i18n';
+import { initTheme, useTheme } from './src/theme';
 
 // Initialise the BLE native module once at startup (Roadmap Task 1.2 → "BleManager created").
 bleService.init();
+// Load the saved UI language (or device locale) before the first paint-ish.
+void initLanguage();
+// Load the saved theme (or follow the device) before first paint.
+void initTheme();
 
 /**
  * Keeps the saved device's IP fresh. Whenever the board reports its current LAN IP
@@ -35,6 +41,12 @@ function DeviceIpSync() {
     if (device && ip && ip !== device.ip) void saveDevice({ ...device, ip });
   }, [ip, device, saveDevice]);
   return null;
+}
+
+// Status bar icons flip with the theme (dark icons on the light background).
+function ThemedStatusBar() {
+  const c = useTheme();
+  return <StatusBar style={c.scheme === 'light' ? 'dark' : 'light'} />;
 }
 
 function ConnectedApp() {
@@ -54,7 +66,7 @@ function ConnectedApp() {
     <DeviceProvider key={serialNumber} connection={{ hosts, serialNumber, wsPort: DEVICE.wsPort }}>
       <DeviceIpSync />
       <NavigationContainer>
-        <StatusBar style="light" />
+        <ThemedStatusBar />
         <RootNavigator />
       </NavigationContainer>
     </DeviceProvider>

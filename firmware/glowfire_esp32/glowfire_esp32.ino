@@ -362,7 +362,7 @@ void publishManifest() {
   JsonObject net = doc["network"].to<JsonObject>();
   net["mqttPort"] = 1883; net["wsPort"] = 9001;
   // Report how to reach this unit so the app never depends on hardcoded addresses.
-  // mDNS survives DHCP changes; the raw IP is the fallback for networks (or Android
+  // mDNS survives DHCP schanges; the raw IP is the fallback for networks (or Android
   // versions) where .local names do not resolve.
   net["mdnsHostname"] = MDNS_HOST;
   net["ip"] = WiFi.localIP().toString();

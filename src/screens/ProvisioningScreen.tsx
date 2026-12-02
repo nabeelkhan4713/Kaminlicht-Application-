@@ -2,9 +2,11 @@
  * ProvisioningScreen - first-time Bluetooth setup UI.
  * Keeps BLE provisioning simple for users while preserving technical details for testing.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -12,6 +14,8 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useTheme, type Palette } from '../theme';
 import type { Device } from 'react-native-ble-plx';
 import { useConnection, useLastTelemetryAt, useManifest } from '../contexts/DeviceContext';
 import { useDeviceSession } from '../contexts/DeviceSessionContext';
@@ -66,6 +70,8 @@ export default function ProvisioningScreen({
   initialLog = [],
   autoScanDelayMs,
 }: ProvisioningScreenProps) {
+  const c = useTheme();
+  const styles = useMemo(() => makeStyles(c), [c]);
   const online = useConnection();
   const manifest = useManifest();
   const { saveDevice } = useDeviceSession();
@@ -346,12 +352,17 @@ export default function ProvisioningScreen({
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <SafeAreaView style={styles.root} edges={['top']}>
+    <KeyboardAvoidingView
+      style={{ flex: 1 }}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
+    <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
       <View style={styles.header}>
         <Text style={styles.title}>Set up device</Text>
         {onClose && (
-          <TouchableOpacity onPress={onClose} accessibilityRole="button" accessibilityLabel="Close setup">
-            <Text style={styles.close}>x</Text>
+          <TouchableOpacity onPress={onClose} accessibilityRole="button" accessibilityLabel="Close setup" hitSlop={10}>
+            <Text style={styles.close}>✕</Text>
           </TouchableOpacity>
         )}
       </View>
@@ -434,7 +445,7 @@ export default function ProvisioningScreen({
                   }}
                 >
                   <Text style={styles.networkName}>{network.ssid}</Text>
-                  <Text style={styles.networkMeta}>{network.secure ? 'Secured' : 'Open'} � {network.rssi} dBm</Text>
+                  <Text style={styles.networkMeta}>{network.secure ? 'Secured' : 'Open'} · {network.rssi} dBm</Text>
                 </TouchableOpacity>
               ))}
             </View>
@@ -462,6 +473,7 @@ export default function ProvisioningScreen({
             <TextInput
               style={styles.input}
               placeholder="Wi-Fi name (SSID)"
+              placeholderTextColor={c.textFaint}
               value={ssid}
               onChangeText={setSsid}
               autoCapitalize="none"
@@ -491,6 +503,7 @@ export default function ProvisioningScreen({
                 <TextInput
                   style={styles.passwordInput}
                   placeholder="Wi-Fi password"
+                  placeholderTextColor={c.textFaint}
                   value={password}
                   onChangeText={setPassword}
                   secureTextEntry={!passwordVisible}
@@ -546,67 +559,72 @@ export default function ProvisioningScreen({
         </View>
       )}
     </ScrollView>
+    </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
-  container: { padding: 16, gap: 12, backgroundColor: '#fff', flexGrow: 1 },
-  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  title: { fontSize: 20, fontWeight: '700' },
-  close: { fontSize: 22, color: '#666', paddingHorizontal: 8 },
-  btn: { backgroundColor: '#ea580c', padding: 14, borderRadius: 8, alignItems: 'center' },
-  btnText: { color: '#fff', fontWeight: '700' },
-  card: { backgroundColor: '#f4f4f5', borderRadius: 8, padding: 14, gap: 8 },
-  statusCard: { backgroundColor: '#f4f4f5', borderRadius: 8, padding: 14, gap: 6, borderWidth: 1, borderColor: '#e4e4e7' },
-  statusDone: { backgroundColor: '#ecfdf5', borderColor: '#10b981' },
-  statusError: { backgroundColor: '#fef2f2', borderColor: '#ef4444' },
+const makeStyles = (c: Palette) => StyleSheet.create({
+  root: { flex: 1, backgroundColor: c.bg },
+  container: { padding: 20, gap: 14, flexGrow: 1 },
+  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 2 },
+  title: { fontSize: 22, fontWeight: '800', color: c.text },
+  close: { fontSize: 20, color: c.textMuted, paddingHorizontal: 4 },
+  btn: { backgroundColor: c.accent, paddingVertical: 15, paddingHorizontal: 16, borderRadius: 14, alignItems: 'center' },
+  btnText: { color: c.accentText, fontWeight: '800', fontSize: 15 },
+  card: { backgroundColor: c.card, borderRadius: 16, padding: 16, gap: 10, borderWidth: 1, borderColor: c.border },
+  statusCard: { backgroundColor: c.card, borderRadius: 16, padding: 16, gap: 6, borderWidth: 1, borderColor: c.border },
+  statusDone: { borderColor: c.accent },
+  statusError: { borderColor: c.danger },
   statusHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 },
-  statusTitle: { fontSize: 16, fontWeight: '700', color: '#18181b' },
-  statusMessage: { fontSize: 14, color: '#52525b', lineHeight: 20 },
-  cardTitle: { fontSize: 15, fontWeight: '700' },
-  deviceRow: { padding: 10, borderRadius: 8, backgroundColor: '#e4e4e7' },
-  deviceSelected: { backgroundColor: '#fed7aa', borderWidth: 1, borderColor: '#ea580c' },
-  secondaryBtn: { borderWidth: 1, borderColor: '#ea580c', padding: 12, borderRadius: 8, alignItems: 'center' },
-  secondaryBtnText: { color: '#ea580c', fontWeight: '700' },
+  statusTitle: { fontSize: 16, fontWeight: '800', color: c.text },
+  statusMessage: { fontSize: 13.5, color: c.textMuted, lineHeight: 20 },
+  cardTitle: { fontSize: 13, fontWeight: '800', letterSpacing: 0.5, textTransform: 'uppercase', color: c.textMuted },
+  deviceRow: { padding: 14, borderRadius: 12, backgroundColor: c.cardAlt },
+  deviceSelected: { backgroundColor: c.accentSoft, borderWidth: 1, borderColor: c.accent },
+  secondaryBtn: { flex: 1, borderWidth: 1.5, borderColor: c.accent, paddingVertical: 12, borderRadius: 12, alignItems: 'center' },
+  secondaryBtnText: { color: c.accent, fontWeight: '800' },
   loadingRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  actionRow: { flexDirection: 'row', gap: 8 },
+  actionRow: { flexDirection: 'row', gap: 10 },
   networkList: { gap: 8 },
-  networkRow: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#d4d4d8', borderRadius: 8, padding: 10, gap: 2 },
-  networkSelected: { backgroundColor: '#fff7ed', borderColor: '#ea580c' },
-  networkName: { color: '#18181b', fontWeight: '700' },
-  networkMeta: { color: '#71717a', fontSize: 12 },
-  selectedNetwork: { backgroundColor: '#fff7ed', borderWidth: 1, borderColor: '#ea580c', borderRadius: 8, padding: 10, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  changeText: { color: '#ea580c', fontWeight: '700' },
-  input: { borderWidth: 1, borderColor: '#d4d4d8', borderRadius: 8, padding: 10, fontSize: 15 },
+  networkRow: { backgroundColor: c.cardAlt, borderWidth: 1, borderColor: c.border, borderRadius: 12, padding: 12, gap: 2 },
+  networkSelected: { backgroundColor: c.accentSoft, borderColor: c.accent },
+  networkName: { color: c.text, fontWeight: '700', fontSize: 15 },
+  networkMeta: { color: c.textMuted, fontSize: 12 },
+  selectedNetwork: { backgroundColor: c.accentSoft, borderWidth: 1, borderColor: c.accent, borderRadius: 12, padding: 12, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  changeText: { color: c.accent, fontWeight: '800' },
+  input: { borderWidth: 1, borderColor: c.border, backgroundColor: c.cardAlt, color: c.text, borderRadius: 12, padding: 13, fontSize: 15 },
   passwordRow: { flexDirection: 'row', alignItems: 'stretch' },
   passwordInput: {
     flex: 1,
     borderWidth: 1,
-    borderColor: '#d4d4d8',
+    borderColor: c.border,
+    backgroundColor: c.cardAlt,
+    color: c.text,
     borderRightWidth: 0,
-    borderTopLeftRadius: 8,
-    borderBottomLeftRadius: 8,
-    padding: 10,
+    borderTopLeftRadius: 12,
+    borderBottomLeftRadius: 12,
+    padding: 13,
     fontSize: 15,
   },
   passwordToggle: {
-    width: 72,
+    width: 76,
     borderWidth: 1,
-    borderColor: '#d4d4d8',
-    borderTopRightRadius: 8,
-    borderBottomRightRadius: 8,
+    borderColor: c.border,
+    borderTopRightRadius: 12,
+    borderBottomRightRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#fff7ed',
+    backgroundColor: c.accentSoft,
   },
-  passwordToggleText: { color: '#ea580c', fontWeight: '700' },
+  passwordToggleText: { color: c.accent, fontWeight: '800' },
   skipBtn: { paddingVertical: 12, alignItems: 'center' },
-  skipText: { color: '#71717a', fontWeight: '600', textDecorationLine: 'underline' },
-  readyCard: { backgroundColor: '#ecfdf5', borderWidth: 1, borderColor: '#10b981', borderRadius: 8, padding: 14, gap: 8 },
-  readyTitle: { fontSize: 15, fontWeight: '700', color: '#065f46' },
-  readyText: { fontSize: 14, color: '#047857', lineHeight: 20 },
-  detailsToggle: { color: '#ea580c', fontWeight: '700' },
-  logLine: { fontSize: 13, color: '#444' },
+  skipText: { color: c.textMuted, fontWeight: '600', textDecorationLine: 'underline' },
+  readyCard: { backgroundColor: c.accentSoft, borderWidth: 1, borderColor: c.accent, borderRadius: 16, padding: 16, gap: 8 },
+  readyTitle: { fontSize: 15, fontWeight: '800', color: c.text },
+  readyText: { fontSize: 13.5, color: c.textSoft, lineHeight: 20 },
+  detailsToggle: { color: c.accent, fontWeight: '800' },
+  logLine: { fontSize: 12.5, color: c.textMuted },
 });
 
 
